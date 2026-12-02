@@ -120,19 +120,30 @@ def main(force=False):
     build.main()
 
 
+def tell_github(**kv):
+    """Pass values to the workflow (ran = published something, fast = a game is on, so the
+    relay starts the next run after ~7 minutes instead of ~15)."""
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a") as f:
+            for k, v in kv.items():
+                f.write(f"{k}={str(v).lower()}\n")
+
+
+def fast_now():
+    now = datetime.datetime.now(LOCAL) if LOCAL else datetime.datetime.now().astimezone()
+    return game_on(now)
+
+
 if __name__ == "__main__":
     why = due_now() if "--scheduled" in sys.argv else "manual"
     if not why:
         print("no games on and not a scheduled update time; nothing to do")
-        out = os.environ.get("GITHUB_OUTPUT")
-        if out:
-            open(out, "a").write("ran=false\n")
+        tell_github(ran=False, fast=fast_now())
         sys.exit(0)
     main(force="--all" in sys.argv)
     print("updated:", why)
     if why == "nightly":   # only the 10 PM run marks the day done (game-time and manual runs don't)
         DATA.mkdir(exist_ok=True)
         STAMP.write_text(datetime.datetime.now(LOCAL).date().isoformat())
-    out = os.environ.get("GITHUB_OUTPUT")
-    if out:
-        open(out, "a").write("ran=true\n")
+    tell_github(ran=True, fast=fast_now())   # uses the schedule just downloaded

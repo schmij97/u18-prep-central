@@ -34,6 +34,7 @@ jobs:
       TZ: America/Edmonton
     outputs:
       ran: ${{ steps.run.outputs.ran }}
+      fast: ${{ steps.run.outputs.fast }}
     steps:
       # start from the newest main, not the commit this run was queued on, so a run that
       # waited behind another one (see concurrency above) builds on that run's saved data
@@ -94,7 +95,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          sleep 780
+          # a game on: next run in ~7 minutes; otherwise ~15
+          if [ "${{ needs.update.outputs.fast }}" = "true" ]; then sleep 380; else sleep 780; fi
           me=${{ github.run_id }}
           newer=$(gh run list --workflow update.yml --limit 20 --json databaseId,status \
             -q "[.[] | select(.databaseId > $me and (.status==\"in_progress\" or .status==\"queued\" or .status==\"pending\" or .status==\"waiting\"))] | length")
