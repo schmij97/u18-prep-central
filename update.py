@@ -37,24 +37,51 @@ def last_fetched(name):
 STAMP = DATA / "last_update.txt"   # date of the last scheduled Mon-Thu update
 
 
+GAME_EARLY = datetime.timedelta(minutes=15)   # start updating this long before puck drop
+GAME_LONGEST = datetime.timedelta(hours=5)    # stop after this even if a game never goes final
+
+
+def game_on(now):
+    """True while any game is about to start or under way: from 15 minutes before its start
+    until the league marks it final (at most 5 hours after the start). Uses the schedule
+    saved by the last update, so no extra download is needed to decide."""
+    try:
+        sched = json.loads((DATA / "schedule.json").read_text())["SiteKit"]["Schedule"]
+    except Exception:
+        return False
+    for g in sched:
+        if g.get("final") == "1":
+            continue
+        try:
+            start = datetime.datetime.fromisoformat(g["GameDateISO8601"])
+        except Exception:
+            continue
+        if start - GAME_EARLY <= now <= start + GAME_LONGEST:
+            return True
+    return False
+
+
 def due_now():
-    """Scheduler gate. GitHub runs this hourly; we only update when our schedule says so
-    (Mountain time, so daylight saving is handled automatically):
+    """Scheduler gate. GitHub starts a run about every 15 minutes; we only update when our
+    schedule says so (Mountain time, so daylight saving is handled automatically):
       Fri-Sun: from 8 AM until 1 AM that night (so Sat/Sun/Mon 12:00-1:00 AM count too)
-      Mon-Thu: once, at 10 PM. If GitHub runs late and the job lands at 11 PM, it still
-               runs once (GitHub's hourly timer can be delayed when it's busy)."""
-    now = datetime.datetime.now(LOCAL)
+      Any day: whenever a game is on (15 minutes before puck drop until it's final)
+      Mon-Thu: once, at 10 PM (game logs). If GitHub runs late and the job lands at 11 PM,
+               it still runs once.
+    Returns "" when not due, otherwise the reason."""
+    now = datetime.datetime.now(LOCAL) if LOCAL else datetime.datetime.now().astimezone()
     wd = now.weekday()              # Mon=0 ... Fri=4, Sat=5, Sun=6
     if wd >= 4 and now.hour >= 8:   # Fri-Sun daytime and evening
-        return True
+        return "weekend"
     if wd in (5, 6, 0) and (now.hour == 0 or (now.hour == 1 and now.minute < 5)):
-        return True                 # after midnight following a Fri/Sat/Sun game night
-    if wd >= 4:
-        return False
-    if now.hour >= 22:
+        return "weekend"            # after midnight following a Fri/Sat/Sun game night
+    if wd < 4 and now.hour >= 22:
         last = STAMP.read_text().strip() if STAMP.exists() else ""
-        return last != now.date().isoformat()
-    return False
+        if last != now.date().isoformat():
+            return "nightly"
+    if game_on(now):
+        return "game"
+    return ""
 
 
 def main(force=False):
@@ -94,14 +121,16 @@ def main(force=False):
 
 
 if __name__ == "__main__":
-    if "--scheduled" in sys.argv and not due_now():
-        print("not scheduled to update this hour; nothing to do")
+    why = due_now() if "--scheduled" in sys.argv else "manual"
+    if not why:
+        print("no games on and not a scheduled update time; nothing to do")
         out = os.environ.get("GITHUB_OUTPUT")
         if out:
             open(out, "a").write("ran=false\n")
         sys.exit(0)
     main(force="--all" in sys.argv)
-    if "--scheduled" in sys.argv:   # manual runs mustn't use up the Mon-Thu 10 PM run
+    print("updated:", why)
+    if why == "nightly":   # only the 10 PM run marks the day done (game-time and manual runs don't)
         DATA.mkdir(exist_ok=True)
         STAMP.write_text(datetime.datetime.now(LOCAL).date().isoformat())
     out = os.environ.get("GITHUB_OUTPUT")
