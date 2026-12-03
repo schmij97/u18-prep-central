@@ -170,6 +170,17 @@ button.team-link:hover .full,button.team-link:hover .ab{text-decoration-color:va
 .rights .who{font-weight:600}
 .back{background:none;border:0;padding:0;color:var(--muted);font:600 14px var(--font-body);cursor:pointer;margin-bottom:10px}
 .back:hover{color:var(--ink)}
+/* PCH +/- */
+#pch-t th.pm-g{white-space:nowrap;line-height:1.25}
+#pch-t th.pm-g button{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+#pch-t th.pm-g button:hover{color:var(--accent)}
+#pch-t .tny{background:var(--surface-2)}
+#pch-t th.tny{box-shadow:inset 0 3px 0 var(--muted)}
+.pm-nv{color:var(--muted);font-size:11px;white-space:nowrap}
+.pm-tot{font-weight:800}
+.pm-onice{white-space:nowrap}
+.pm-goals td{vertical-align:top}
+.pm-goals tr.them td{background:var(--surface-2)}
 .team-hero{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px}
 .team-hero img,.team-hero .ph{width:64px;height:64px;font-size:16px}
 .team-hero .grow{margin-right:auto;display:grid;gap:4px}
@@ -337,6 +348,7 @@ th.fz{z-index:2}
     <button role="tab" data-tab="stats" aria-selected="false">Stats</button>
     <button role="tab" data-tab="rankings" aria-selected="false">Power Rankings</button>
     <button role="tab" data-tab="rosters" aria-selected="false">Rosters</button>
+    <button role="tab" data-tab="pch" aria-selected="false" hidden>PCH +/-</button>
   </nav>
   <button class="refresh-btn" id="refresh-btn" aria-label="Refresh" title="Get the latest update"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.35-5.65"/><path d="M20 4v5h-5"/></svg></button>
 </div></div>
@@ -357,6 +369,8 @@ th.fz{z-index:2}
   <section id="team" hidden></section>
   <section id="player" hidden></section>
   <section id="game" hidden></section>
+  <section id="pch" hidden></section>
+  <section id="pchgame" hidden></section>
 </main>
 <footer id="foot"></footer>
 <button class="back-fab" id="back-fab" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Back</span></button>
@@ -374,7 +388,9 @@ document.querySelector("#scores").innerHTML = `<p class="note">Loading…</p>`;
 let D;
 try {
   const [core, logos, rosters, gamelogs] = await Promise.all(["core","logos","rosters","gamelogs"].map(k => getJSON(k+".json", FILES[k])));
-  D = {...core, logos, rosters, gamelogs};
+  // Pacific +/- is optional: the rest of the site works without it
+  const pch = FILES.pch ? await getJSON("pch.json", FILES.pch).catch(() => null) : null;
+  D = {...core, logos, rosters, gamelogs, pch};
 } catch(e) {
   document.querySelector("#scores").innerHTML = `<p class="note">Couldn't load the data (${String(e.message||e).replace(/[<&]/g,"")}). Check your connection and reload the page.</p>`;
   return;
@@ -407,7 +423,7 @@ const navStack = [];
 let currentDetail = null;      // {view, reopen} for the team/player/game page on screen
 let restoring = false;         // true while Back is re-opening an earlier page
 const visibleView = () => TABS.find(t=>!$("#"+t).hidden) || "scores";
-const DETAIL = ["team","player","game"];
+const DETAIL = ["team","player","game","pchgame"];
 function goDetail(view, reopen){
   if(!restoring){
     const cur = visibleView();
@@ -460,9 +476,9 @@ const fmtTime = (iso, tz) => { const o={hour:"numeric",minute:"2-digit",timeZone
 /* ---------- tabs ---------- */
 // The address shows the page you're on (#standings, #team-119, #player-18948, #game-24231),
 // so refreshing reopens it and links can point straight at a team, player or game.
-const DETAIL_VIEWS = ["team","player","game"];
+const DETAIL_VIEWS = ["team","player","game","pchgame"];
 function setAddress(hash){ try { if(location.hash !== hash) history.replaceState(history.state, "", hash); } catch(e){} }
-const TABS = ["scores","schedule","standings","stats","rankings","rosters","team","player","game"];
+const TABS = ["scores","schedule","standings","stats","rankings","rosters","pch","team","player","game","pchgame"];
 function show(tab){
   if(!TABS.includes(tab)) tab = "scores";
   document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab===tab));
@@ -899,6 +915,61 @@ function gameLogHtml(id, team, isGoalie){
   }
   return h + (when ? `<p class="note">Game logs update every night (last on ${when}); today's games are filled in from the box score every 15 minutes while they're on.</p>` : "");
 }
+/* ---------- PCH +/- (video-counted plus/minus for Pacific, from data/pch_plusminus.json) ---------- */
+const PCH = D.pch;
+const pmTxt = v => v===null || v===undefined ? "" : typeof v==="string" ? `<span class="pm-nv">${esc(v)}</span>` : `<span class="${v>0?"pos":v<0?"neg":""}">${v>0?"+":""}${v}</span>`;
+const perName = p => ({1:"1st",2:"2nd",3:"3rd"})[p] || String(p ?? "");
+const isTny = g => g.type==="tourney";
+(function(){
+  if(!PCH || !PCH.players || !PCH.games) return;
+  document.querySelector('#tabs button[data-tab="pch"]').hidden = false;
+  const games = PCH.games;
+  const tnyEvents = [...new Set(games.filter(isTny).map(g=>(g.event||"").replace(/\.$/,"")).filter(Boolean))];
+  $("#pch").innerHTML = `<div class="sec-head"><div class="grow"><span class="eyebrow">${esc(PCH.team||"Pacific")} · video-checked · updated ${esc(PCH.updated?fmtDate(PCH.updated):"")}</span><h1>Pacific +/-</h1></div></div>
+    <div id="pch-t"></div>
+    <p class="note">Tap a game at the top of its column for every goal and who was on the ice.${tnyEvents.length?` Shaded columns are tournament games (${tnyEvents.map(esc).join(", ")}).`:""} "no vid" means there's no video for that game, so it counts 0; a blank means the player didn't dress.</p>
+    <p class="note">GP, G, A and PTS combine league and tournament games, so they can differ from league stats. ${esc(PCH.about||"")}</p>`;
+  const num = v => typeof v==="number" ? v : -1000;   // sort "no vid" and did-not-dress to the bottom
+  const cols = [
+    {k:"num",h:"#",v:r=>+r.num,asc:true},{k:"name",h:"Player",l:true,asc:true},{k:"pos",h:"Pos",asc:true},
+    {k:"gp",h:"GP",t:"Games played (league + tournament)"},
+    {k:"pm",h:"+/-",t:"Total plus/minus (video-counted)"},
+    {k:"g",h:"G"},{k:"a",h:"A"},{k:"pts",h:"PTS",t:"Points (league + tournament)"},
+    ...games.map(g=>({k:"d"+g.date, v:r=>num(r.games[g.date]), s:false, cls:`pm-g${isTny(g)?" tny":""}`,
+      t:`${g.label} · ${g.result||""}${isTny(g)?" · "+(g.event||"tournament"):""}${g.video?"":" · no video"}`,
+      h:`<button data-pchgame="${esc(g.date)}">${esc(g.label).replace(/^(\S+ \S+) /,"$1<br>")}</button>`})),
+  ];
+  sortTable($("#pch-t"), cols, PCH.players, {k:"pm",asc:false}, (p,i,k)=>`<tr>${cell("num",k,esc(p.num))}${cell("name",k,`<b>${esc(p.name)}</b>`,"l")}${cell("pos",k,esc(p.pos))}${cell("gp",k,p.gp)}${cell("pm",k,pmTxt(p.pm),"pm-tot")}${cell("g",k,p.g)}${cell("a",k,p.a)}${cell("pts",k,p.pts,"pts")}${
+    games.map(g=>`<td>${pmTxt(p.games[g.date])}</td>`).join("")}</tr>`);
+})();
+document.addEventListener("click", e => { const b=e.target.closest("[data-pchgame]"); if(b){ e.stopPropagation(); openPchGame(b.dataset.pchgame); } });
+function openPchGame(date){
+  if(!PCH) return;
+  const g = PCH.games.find(x=>x.date===date); if(!g) return;
+  const P = {}; PCH.players.forEach(p=>P[p.num]=p);
+  const who = n => n===null || n===undefined || n==="" ? "—" : P[n] ? `<b>${esc(P[n].name)}</b> <span class="sub">#${esc(n)}</span>` : `#${esc(n)}`;
+  const opp = n => n===null || n===undefined || n==="" ? "—" : `#${esc(n)}`;
+  const short = n => P[n] ? `${esc(n)} ${esc(P[n].name.split(" ").slice(-1)[0])}` : esc(n);
+  const ours = x => x.team==="PCH";
+  const note = t => t ? esc(String(t).replace(/^[;\s]+/,"")) : "";
+  const goals = (g.goals||[]).map(x=>`<tr class="${ours(x)?"":"them"}"><td>${esc(x.n)}</td><td>${perName(x.period)}</td><td>${esc(x.time||"")}</td><td class="l"><b>${esc(ours(x)?"PCH":x.team)}</b></td>
+    <td class="l">${ours(x)?who(x.scorer):opp(x.scorer)}</td><td class="l">${(x.assists||[]).length?(x.assists||[]).map(ours(x)?who:opp).join(", "):`<span class="sub">unassisted</span>`}</td>
+    <td>${x.tag?`<span class="badge drafted">${esc(x.tag)}</span>`:""}</td><td class="l">${esc(x.situation ?? "")}</td>
+    <td class="l pm-onice">${(x.on_ice||[]).map(short).join(", ")}</td><td class="pm-tot">${pmTxt(x.value)}</td><td class="l sub">${note(x.note)}</td></tr>`).join("");
+  const res = String(g.result||""), win = res.startsWith("W");
+  const dressed = (g.dressed||[]).map(n=>({n, p:P[n], v:g.pm?g.pm[n]:null})).sort((a,b)=>(b.v??-99)-(a.v??-99) || +a.n - +b.n);
+  $("#pchgame").innerHTML = `<button class="back" id="pg-back">← Back</button>
+    <div class="sec-head"><div class="grow"><span class="eyebrow">Pacific +/- · ${esc(isTny(g)?(g.event||"Tournament").replace(/\.$/,""):"League game")}</span><h1>Pacific vs ${esc(g.opp_name||g.opp)}</h1>
+    <p><b class="${win?"pos":res.startsWith("L")?"neg":""}" style="font-size:20px">${esc(res)}</b> <span class="sub">· ${fmtDate(g.date)}${g.video?"":" · no video"}</span></p></div></div>
+    ${g.video?"":`<p class="note">There's no video for this game, so nobody gets a +/- for it. Goals below are from the league sheet.</p>`}
+    <h2 class="tbl-h">Goals</h2>
+    ${goals?`<div class="tbl-wrap"><table class="pm-goals"><thead><tr><th>#</th><th>Per</th><th title="Time elapsed in the period">Time</th><th class="l">Team</th><th class="l">Scorer</th><th class="l">Assists</th><th title="From the league game sheet">Tag</th><th class="l" title="Our video-checked call">Situation</th><th class="l">PCH on ice</th><th>+/-</th><th class="l">Note</th></tr></thead><tbody>${goals}</tbody></table></div>
+    <p class="note">Time is elapsed in the period. Tag is from the league game sheet; situation is our own call from the video.</p>`:`<p class="note">No goals listed.</p>`}
+    ${g.pm?`<h2 class="tbl-h">Pacific +/- this game</h2><div class="tbl-wrap" style="max-width:480px"><table><thead><tr><th>#</th><th class="l">Player</th><th>Pos</th><th>+/-</th></tr></thead><tbody>${dressed.map(d=>`<tr><td>${esc(d.n)}</td><td class="l"><b>${esc(d.p?d.p.name:"")}</b></td><td>${esc(d.p?d.p.pos:"")}</td><td class="pm-tot">${pmTxt(d.v)}</td></tr>`).join("")}</tbody></table></div>`:""}`;
+  $("#pg-back").onclick = goBack;
+  goDetail("pchgame", Object.assign(() => openPchGame(date), {key: "pchgame-"+date}));
+}
+
 /* ---------- Game Centre ---------- */
 // box scores are fetched one game at a time, when the game is opened
 const BOX = {}, HAS_BOX = new Set(D.box_ids||[]);
@@ -1035,7 +1106,7 @@ $("#back-fab").onclick = goBack;
 // background and puts a dot on the button when a newer update is out.
 (function(){
   const btn = $("#refresh-btn"), upd = $("#upd"), toast = $("#rf-toast");
-  const DATA_KEYS = ["core","logos","rosters","gamelogs","box"];
+  const DATA_KEYS = ["core","logos","rosters","gamelogs","box","pch"];
   let newer = null, toastT;
   const ago = iso => { if(!iso) return ""; const m = Math.round((Date.now() - new Date(iso)) / 60000);
     if(m < 1) return "just now"; if(m < 60) return `${m} min ago`; const h = Math.floor(m/60); if(h < 24) return `${h} hr ago`;
@@ -1078,14 +1149,15 @@ $("#back-fab").onclick = goBack;
 // open whatever page the address names; the plain address opens Scores
 (function(){
   const h = decodeURIComponent(location.hash.slice(1));
-  const m = h.match(/^(team|player|game)-(.+)$/);
+  const m = h.match(/^(team|player|game|pchgame)-(.+)$/);
   if(m){
     show("scores");
     const id = m[2];
     const known = {team: () => !!T[id],
                    player: () => !!((typeof BY_ID!=="undefined" && BY_ID[id]) || (typeof SK_BY_ID!=="undefined" && SK_BY_ID[id]) || (typeof GO_BY_ID!=="undefined" && GO_BY_ID[id])),
-                   game: () => typeof GAME_BY_ID!=="undefined" && !!GAME_BY_ID[id]}[m[1]];
-    const open = {team: openTeam, player: openPlayer, game: openGame}[m[1]];
+                   game: () => typeof GAME_BY_ID!=="undefined" && !!GAME_BY_ID[id],
+                   pchgame: () => !!(D.pch && D.pch.games.some(g=>g.date===id))}[m[1]];
+    const open = {team: openTeam, player: openPlayer, game: openGame, pchgame: openPchGame}[m[1]];
     if(known()) { try { open(id); } catch(e){ show("scores"); } }
     if(DETAIL_VIEWS.includes(visibleView())) return;   // opened fine
   }

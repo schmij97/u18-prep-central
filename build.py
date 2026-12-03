@@ -260,8 +260,12 @@ def main():
     dump = lambda obj: json.dumps(obj, separators=(",", ":"))
     digest = lambda text: hashlib.sha1(text.encode()).hexdigest()[:10]
 
+    # Pacific (PCH) video plus/minus, kept up to date by hand in data/pch_plusminus.json; optional
+    ppath = DATA / "pch_plusminus.json"
+    extra = (("pch", json.loads(ppath.read_text())),) if ppath.exists() else ()
+
     files, total = {}, 0
-    for name, obj in (("core", core), ("logos", logos), ("rosters", rosters), ("gamelogs", gamelogs)):
+    for name, obj in (("core", core), ("logos", logos), ("rosters", rosters), ("gamelogs", gamelogs)) + extra:
         text = dump(obj)
         (od / f"{name}.json").write_text(text)
         files[name] = digest(text); total += len(text)
