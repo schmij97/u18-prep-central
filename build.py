@@ -261,7 +261,10 @@ def main():
     digest = lambda text: hashlib.sha1(text.encode()).hexdigest()[:10]
 
     files, total = {}, 0
-    for name, obj in (("core", core), ("logos", logos), ("rosters", rosters), ("gamelogs", gamelogs)):
+    # Pacific (PCH) +/- counted from game video (data/pch_plusminus.json, added by hand); optional
+    pmpath = DATA / "pch_plusminus.json"
+    extra = (("pm", json.loads(pmpath.read_text())),) if pmpath.exists() else ()
+    for name, obj in (("core", core), ("logos", logos), ("rosters", rosters), ("gamelogs", gamelogs)) + extra:
         text = dump(obj)
         (od / f"{name}.json").write_text(text)
         files[name] = digest(text); total += len(text)

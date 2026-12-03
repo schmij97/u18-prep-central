@@ -321,6 +321,11 @@ th.fz{z-index:2}
   #rosters .rights-td{white-space:normal;min-width:290px}
   #rosters th,#rosters td{padding-inline:7px}
 }
+.pm-game-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 12px}
+.pm-game-head .logo{width:40px;height:40px}
+.pm-chips{display:flex;flex-wrap:wrap;gap:6px 10px}
+.pm-chip{display:inline-flex;gap:6px;align-items:baseline;border:1px solid var(--line);border-radius:16px;padding:4px 10px;background:var(--surface);font-size:14px}
+#plusminus th .sub{font-weight:500}
 </style>
 
 <header class="mast">
@@ -337,6 +342,7 @@ th.fz{z-index:2}
     <button role="tab" data-tab="stats" aria-selected="false">Stats</button>
     <button role="tab" data-tab="rankings" aria-selected="false">Power Rankings</button>
     <button role="tab" data-tab="rosters" aria-selected="false">Rosters</button>
+    <button role="tab" data-tab="plusminus" aria-selected="false" title="Pacific Coast (PCH) plus/minus">PCH +/-</button>
   </nav>
   <button class="refresh-btn" id="refresh-btn" aria-label="Refresh" title="Get the latest update"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.35-5.65"/><path d="M20 4v5h-5"/></svg></button>
 </div></div>
@@ -354,6 +360,7 @@ th.fz{z-index:2}
   <section id="stats" hidden></section>
   <section id="rankings" hidden></section>
   <section id="rosters" hidden></section>
+  <section id="plusminus" hidden></section>
   <section id="team" hidden></section>
   <section id="player" hidden></section>
   <section id="game" hidden></section>
@@ -462,9 +469,10 @@ const fmtTime = (iso, tz) => { const o={hour:"numeric",minute:"2-digit",timeZone
 // so refreshing reopens it and links can point straight at a team, player or game.
 const DETAIL_VIEWS = ["team","player","game"];
 function setAddress(hash){ try { if(location.hash !== hash) history.replaceState(history.state, "", hash); } catch(e){} }
-const TABS = ["scores","schedule","standings","stats","rankings","rosters","team","player","game"];
+const TABS = ["scores","schedule","standings","stats","rankings","rosters","plusminus","team","player","game"];
 function show(tab){
   if(!TABS.includes(tab)) tab = "scores";
+  if(tab==="plusminus" && typeof loadPM==="function") loadPM();
   document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab===tab));
   TABS.forEach(t => $("#"+t).hidden = t!==tab);
   window.scrollTo(0,0);
@@ -816,6 +824,95 @@ function rosterTable(el, players, showTeam){
   render();
 })();
 
+/* ---------- PCH +/- (Pacific Coast, counted from game video; data/pch_plusminus.json) ---------- */
+let pmLoading = null;
+function loadPM(){
+  if(pmLoading) return pmLoading;
+  if(!FILES.pm){ $("#plusminus").innerHTML = `<p class="note">The +/- data isn't available yet.</p>`; return; }
+  $("#plusminus").innerHTML = `<p class="note">Loading…</p>`;
+  pmLoading = getJSON("pm.json", FILES.pm).then(renderPM).catch(e => { pmLoading = null;
+    $("#plusminus").innerHTML = `<p class="note">Couldn't load the +/- data (${esc(e.message||e)}). Check your connection and try again.</p>`; });
+  return pmLoading;
+}
+function renderPM(PM){
+  const PCH = "62";
+  const byName = {}; D.rosters.players.filter(p=>p.team===PCH).forEach(p => byName[p.name.toLowerCase()] = p.id);
+  const pidOf = p => byName[p.name.toLowerCase()];
+  const byNum = {}; PM.players.forEach(p => byNum[p.num] = p);
+  const nameOf = n => byNum[n] ? byNum[n].name : "#"+n;
+  const who = n => { const p = byNum[n]; if(!p) return `#${esc(n)}`; const id = pidOf(p);
+    return id ? `<button class="team-link player-link" data-player="${id}">${esc(p.name)}</button> <span class="sub">#${esc(n)}</span>` : `${esc(p.name)} <span class="sub">#${esc(n)}</span>`; };
+  // league games: find the site's game (Game Centre link) and the opponent's logo
+  PM.games.forEach(g => {
+    const sg = D.games.find(x => x.date===g.date && (x.h===PCH || x.a===PCH));
+    g.site = sg ? sg.id : null; g.oppId = sg ? (sg.h===PCH ? sg.a : sg.h) : null;
+  });
+  const fmtPM = v => v===null || v===undefined ? `<span class="sub">–</span>` : v==="no vid" ? `<span class="sub" title="No video for this game, so +/- wasn't counted">nv</span>`
+    : `<span class="${v>0?"pos":v<0?"neg":""}">${v>0?"+":""}${v}</span>`;
+  const when = PM.updated ? new Date(PM.updated+"T12:00:00").toLocaleDateString("en-CA",{month:"long",day:"numeric",year:"numeric"}) : "";
+  const nLg = PM.games.filter(g=>g.type==="league").length, nTn = PM.games.length - nLg;
+  $("#plusminus").innerHTML = `<div class="sec-head"><div class="grow"><span class="eyebrow">Pacific Coast (PCH) · counted from game video · updated ${esc(when)}</span><h1>PCH Plus/Minus</h1></div>
+    <div class="controls"><div class="seg" id="pm-games"><button aria-pressed="true" data-k="">All games (${PM.games.length})</button><button aria-pressed="false" data-k="league">League (${nLg})</button><button aria-pressed="false" data-k="tourney">Island Classic (${nTn})</button></div>
+    <div class="seg" id="pm-view"><button aria-pressed="true" data-v="season">Season</button><button aria-pressed="false" data-v="games">By game</button><button aria-pressed="false" data-v="goals">Goals</button></div></div></div>
+    <div id="pm-body"></div>
+    <p class="note">${esc(PM.about)}</p>`;
+  let kind = "", view = "season", pick = null;
+  const games = () => PM.games.filter(g => !kind || g.type===kind);
+  function season(el){
+    const gs = games();
+    const rows = PM.players.map(p => {
+      const r = {num:p.num, name:p.name, pos:p.pos, id:pidOf(p), gp:0, g:0, a:0, pm:0, plus:0, minus:0};
+      gs.forEach(g => {
+        const v = p.games[g.date]; if(v===null || v===undefined) return;
+        r.gp++; if(typeof v==="number") r.pm += v;
+        g.goals.forEach(x => {
+          if(x.team==="PCH"){ if(x.scorer===p.num) r.g++; if((x.assists||[]).includes(p.num)) r.a++; }
+          if((x.on_ice||[]).includes(p.num)){ if(x.value>0) r.plus++; else if(x.value<0) r.minus++; }
+        });
+      });
+      r.pts = r.g + r.a; r.pmg = r.gp ? r.pm / r.gp : 0; return r;
+    }).filter(r => r.gp);
+    const cols = [{k:"num",h:"#",v:r=>+r.num,asc:true},{k:"name",h:"Player",l:true,asc:true},{k:"pos",h:"Pos",asc:true},{k:"gp",h:"GP"},{k:"g",h:"G"},{k:"a",h:"A"},{k:"pts",h:"PTS"},
+      {k:"pm",h:"+/-",t:"Plus/minus, counted goal by goal from video"},{k:"plus",h:"On for +",t:"Goals counted as plus while he was on the ice"},{k:"minus",h:"On for −",t:"Goals counted as minus while he was on the ice"},{k:"pmg",h:"+/- per GP"}];
+    sortTable(el, cols, rows, {k:"pm",asc:false}, (r,i,k)=>`<tr>${cell("num",k,esc(r.num),"rk")}<td class="l">${r.id?playerLink(r.id,r.name):`<b>${esc(r.name)}</b>`}</td>${cell("pos",k,esc(r.pos))}${cell("gp",k,r.gp)}${cell("g",k,r.g)}${cell("a",k,r.a)}${cell("pts",k,`<b>${r.pts}</b>`)}${cell("pm",k,`<b>${fmtPM(r.pm)}</b>`)}${cell("plus",k,r.plus)}${cell("minus",k,r.minus)}${cell("pmg",k,(r.pmg>0?"+":"")+r.pmg.toFixed(2))}</tr>`);
+  }
+  function byGame(el){
+    const gs = games();
+    const rows = PM.players.map(p => { const r = {num:p.num, name:p.name, id:pidOf(p), pm:0};
+      gs.forEach(g => { const v = p.games[g.date]; r["d"+g.date] = v; if(typeof v==="number") r.pm += v; }); return r; })
+      .filter(r => gs.some(g => r["d"+g.date]!==null && r["d"+g.date]!==undefined));
+    const num = v => typeof v==="number" ? v : -99;
+    const cols = [{k:"num",h:"#",v:r=>+r.num,asc:true},{k:"name",h:"Player",l:true,asc:true},{k:"pm",h:"Total"},
+      ...gs.map(g => ({k:"d"+g.date, h:`${esc(g.label.replace(/ \S+$/,""))}<br><span class="sub">${esc(g.opp)}</span>`, v:r=>num(r["d"+g.date]), t:`${g.opp_name} · ${g.result}${g.video?"":" · no video"}`}))];
+    sortTable(el, cols, rows, {k:"pm",asc:false}, (r,i,k)=>`<tr>${cell("num",k,esc(r.num),"rk")}<td class="l">${r.id?playerLink(r.id,r.name):`<b>${esc(r.name)}</b>`}</td>${cell("pm",k,`<b>${fmtPM(r.pm)}</b>`)}${gs.map(g=>cell("d"+g.date,k,fmtPM(r["d"+g.date]))).join("")}</tr>`);
+  }
+  function goals(el){
+    const gs = games();
+    if(!gs.find(g => g.date===pick)) pick = gs.length ? gs[gs.length-1].date : null;
+    const g = gs.find(g => g.date===pick);
+    el.innerHTML = `<div class="controls" style="margin-bottom:12px"><select id="pm-pick" aria-label="Choose game">${gs.slice().reverse().map(x=>`<option value="${x.date}" ${x.date===pick?"selected":""}>${esc(x.label)} · ${esc(x.result)}</option>`).join("")}</select></div><div id="pm-game"></div>`;
+    $("#pm-pick").onchange = e => { pick = e.target.value; goals(el); };
+    if(!g) return;
+    const opp = g.oppId ? `${logo(g.oppId)} ` : "";
+    const sit = x => esc(x.situation || "") + (x.tag ? ` <span class="chip">${esc(x.tag)}</span>` : "");
+    const val = v => v===null || v===undefined ? "" : `<b class="${v>0?"pos":v<0?"neg":""}">${v>0?"+1":v<0?"−1":"0"}</b>`;
+    const perGame = Object.entries(g.pm || {}).filter(([n,v]) => v!==null).sort((a,b) => (b[1]-a[1]) || (+a[0]-+b[0]));
+    $("#pm-game").innerHTML = `<div class="pm-game-head">${opp}<div class="grow"><h2 class="tbl-h" style="margin:0">${esc(g.label.replace(/ \S+$/,""))} vs ${esc(g.opp_name)} · ${esc(g.result)}</h2>
+        <span class="sub">${esc(g.event.replace(/\.$/,""))}${g.video?"":" · no video, so +/- isn't counted for this game"}</span></div>
+        ${g.site?`<button class="team-link" data-game="${g.site}">Game Centre ›</button>`:""}</div>
+      <div class="tbl-wrap"><table class="plays"><thead><tr><th>Per</th><th>Time</th><th class="l">Goal</th><th class="l">Situation</th><th class="l">PCH on ice</th><th>+/-</th></tr></thead><tbody>
+      ${g.goals.map(x => `<tr><td>${x.period>3?"OT":x.period}</td><td>${esc(x.time||"")}</td>
+        <td class="l">${x.team==="PCH" ? `<b>PCH</b> · ${x.scorer?who(x.scorer):"?"}${(x.assists||[]).length?` <span class="sub">(${x.assists.map(who).join(", ")})</span>`:""}` : `<b>${esc(x.team)}</b>`}${x.note?`<div class="sub">${esc(x.note.replace(/^;\s*/,""))}</div>`:""}</td>
+        <td class="l">${sit(x)}</td><td class="l">${(x.on_ice||[]).map(n=>`<span title="${esc(nameOf(n))}">#${esc(n)}</span>`).join(" ")||`<span class="sub">–</span>`}</td><td>${val(x.value)}</td></tr>`).join("")}
+      </tbody></table></div>
+      ${perGame.length?`<h2 class="tbl-h">+/- this game</h2><div class="pm-chips">${perGame.map(([n,v])=>`<span class="pm-chip">${who(n)} ${fmtPM(v)}</span>`).join("")}</div>`:""}`;
+  }
+  function render(){ const el = $("#pm-body"); el.innerHTML = ""; (view==="season" ? season : view==="games" ? byGame : goals)(el); }
+  $("#pm-games").onclick = e => { const b = e.target.closest("button"); if(!b) return; kind = b.dataset.k; document.querySelectorAll("#pm-games button").forEach(x=>x.setAttribute("aria-pressed",x===b)); render(); };
+  $("#pm-view").onclick = e => { const b = e.target.closest("button"); if(!b) return; view = b.dataset.v; document.querySelectorAll("#pm-view button").forEach(x=>x.setAttribute("aria-pressed",x===b)); render(); };
+  render();
+}
+
 /* ---------- team page ---------- */
 function openTeam(id){
   const st = D.standings.find(s=>s.team_id===id), rk = currentRank[id];
@@ -1035,7 +1132,7 @@ $("#back-fab").onclick = goBack;
 // background and puts a dot on the button when a newer update is out.
 (function(){
   const btn = $("#refresh-btn"), upd = $("#upd"), toast = $("#rf-toast");
-  const DATA_KEYS = ["core","logos","rosters","gamelogs","box"];
+  const DATA_KEYS = ["core","logos","rosters","gamelogs","box","pm"];
   let newer = null, toastT;
   const ago = iso => { if(!iso) return ""; const m = Math.round((Date.now() - new Date(iso)) / 60000);
     if(m < 1) return "just now"; if(m < 60) return `${m} min ago`; const h = Math.floor(m/60); if(h < 24) return `${h} hr ago`;
