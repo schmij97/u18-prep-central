@@ -851,7 +851,10 @@ function renderPM(PM){
     : `<span class="${v>0?"pos":v<0?"neg":""}">${v>0?"+":""}${v}</span>`;
   const when = PM.updated ? new Date(PM.updated+"T12:00:00").toLocaleDateString("en-CA",{month:"long",day:"numeric",year:"numeric"}) : "";
   const nLg = PM.games.filter(g=>g.type==="league").length, nTn = PM.games.length - nLg;
-  $("#plusminus").innerHTML = `<div class="sec-head"><div class="grow"><span class="eyebrow">Pacific Coast (PCH) · counted from game video · updated ${esc(when)}</span><h1>PCH Plus/Minus</h1></div>
+  // games with no video aren't counted: name them in the heading (e.g. "missing Oct 17 vs Yale Hockey Academy")
+  const noVid = PM.games.filter(g => !g.video);
+  const missing = noVid.length ? ` · missing ${noVid.map(g => `${new Date(g.date+"T12:00:00").toLocaleDateString("en-CA",{month:"short",day:"numeric"})} vs ${g.opp_name}`).map(esc).join(", ")} (no video)` : "";
+  $("#plusminus").innerHTML = `<div class="sec-head"><div class="grow"><span class="eyebrow">Pacific Coast (PCH) · counted from game video · updated ${esc(when)}${missing}</span><h1>PCH Plus/Minus</h1></div>
     <div class="controls"><div class="seg" id="pm-games"><button aria-pressed="true" data-k="">All games (${PM.games.length})</button><button aria-pressed="false" data-k="league">League (${nLg})</button><button aria-pressed="false" data-k="tourney">Island Classic (${nTn})</button></div>
     <div class="seg" id="pm-view"><button aria-pressed="true" data-v="season">Season</button><button aria-pressed="false" data-v="games">By game</button><button aria-pressed="false" data-v="goals">Goals</button></div></div></div>
     <div id="pm-body"></div>
