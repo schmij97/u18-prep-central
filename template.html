@@ -848,7 +848,7 @@ function renderPM(PM){
     g.site = sg ? sg.id : null; g.oppId = sg ? (sg.h===PCH ? sg.a : sg.h) : null;
   });
   const fmtPM = v => v===null || v===undefined ? `<span class="sub">–</span>` : v==="no vid" ? `<span class="sub" title="No video for this game, so +/- wasn't counted">nv</span>`
-    : `<span class="${v>0?"pos":v<0?"neg":""}">${v>0?"+":""}${v}</span>`;
+    : v===0 ? `<span title="Even">E</span>` : `<span class="${v>0?"pos":"neg"}">${v>0?"+":""}${v}</span>`;
   const when = PM.updated ? new Date(PM.updated+"T12:00:00").toLocaleDateString("en-CA",{month:"long",day:"numeric",year:"numeric"}) : "";
   const nLg = PM.games.filter(g=>g.type==="league").length, nTn = PM.games.length - nLg;
   // games with no video aren't counted: name them in the heading (e.g. "missing Oct 17 vs Yale Hockey Academy")
