@@ -376,6 +376,14 @@ let FILES = /*__FILES__*/null;
 // so a cached copy of the page can't hold you on old data
 try { const p = JSON.parse(sessionStorage.getItem("u18-files")||"null"); if(p && p.built && (!FILES.built || p.built > FILES.built)) FILES = p; } catch(e){}
 const getJSON = (path, v) => fetch(`data/${path}?v=${v}`).then(r => { if(!r.ok) throw new Error(`${r.status} ${path}`); return r.json(); });
+// the PCH +/- file, fetched once and shared by the PCH +/- tab and the Stats tab's +/- column
+let pmFile = null, PM_BY_NAME = null;
+function pmData(){
+  if(!pmFile) pmFile = getJSON("pm.json", FILES.pm).then(d => {
+    PM_BY_NAME = {}; d.players.forEach(p => PM_BY_NAME[p.name.toLowerCase()] = p.pm); return d;
+  }).catch(e => { pmFile = null; throw e; });
+  return pmFile;
+}
 (async () => {
 document.querySelector("#scores").innerHTML = `<p class="note">Loading…</p>`;
 let D;
@@ -732,19 +740,20 @@ const cell = (k, sk, v, cls="") => `<td class="${cls} ${k===sk?"sorted":""}">${v
     // a name search looks across every team, even when one team is selected
     const src=(kind==="sk"?D.skaters:D.goalies).filter(p=> q ? p.name.toLowerCase().includes(q) : (!team||p.team===team));
     const pl = p => `<td class="l">${playerLink(p.id,p.name,p.num)}</td><td class="l">${teamCell(p.team)}</td>`;
-    // Pacific (PCH) only: a +/- column after PTS, the season total from the PCH +/- tab's video-counted data
-    const showPM = kind==="sk" && team==="62" && !q && FILES.pm;
+    // +/- column after PTS: each Pacific (PCHA) player's own season +/- from the PCH +/- tab's
+    // video-counted data; other teams' players have none, so it's hidden when another team is picked
+    const showPM = kind==="sk" && FILES.pm && (q || !team || team==="62");
     if(showPM && !PM_BY_NAME){ pmData().then(render).catch(()=>{}); }
-    const pmOf = p => PM_BY_NAME ? PM_BY_NAME[p.name.toLowerCase()] : undefined;
-    const cols = showPM ? [...skCols.slice(0,8), {k:"pm",h:"+/-",v:p=>pmOf(p)??-999,t:"Plus/minus for the season, counted from game video (all games, including the Island Classic). See the PCH +/- tab."}, ...skCols.slice(8)] : skCols;
+    const pmOf = p => PM_BY_NAME && p.team==="62" ? PM_BY_NAME[p.name.toLowerCase()] : undefined;
+    const cols = showPM ? [...skCols.slice(0,8), {k:"pm",h:"+/-",v:p=>pmOf(p)??-999,t:"Pacific (PCHA) players only: each player's season plus/minus, counted from game video (all games, including the Island Classic). See the PCH +/- tab."}, ...skCols.slice(8)] : skCols;
     if(!showPM && state.sk.k==="pm") state.sk = {k:"pts",asc:false};
     const pmCell = (p,k) => { if(!showPM) return ""; const v = pmOf(p);
-      return cell("pm",k, v===undefined||v===null ? `<span class="sub">${PM_BY_NAME?"–":"…"}</span>` : `<b class="${v>0?"pos":v<0?"neg":""}">${v>0?"+":""}${v}</b>`); };
+      return cell("pm",k, v===undefined||v===null ? (p.team==="62" ? `<span class="sub">${PM_BY_NAME?"–":"…"}</span>` : "") : `<b class="${v>0?"pos":v<0?"neg":""}">${v>0?"+":""}${v}</b>`); };
     if(kind==="sk") sortTable($("#st-body"), cols, src, state.sk, (p,i,k,P)=>`<tr><td class="rk">${P.text?i+1:P.txt}</td>${pl(p)}${cell("pos",k,p.pos)}${cell("gp",k,p.gp)}${cell("g",k,p.g)}${cell("a",k,p.a)}${cell("pts",k,p.pts,"pts")}${pmCell(p,k)}${cell("pmg",k,p.pmg.toFixed(2))}${cell("ppg",k,p.ppg)}${cell("gwg",k,p.gwg)}${cell("pim",k,p.pim)}${cell("born",k,esc(p.born))}</tr>`);
     else sortTable($("#st-body"), goCols, src, state.go, (p,i,k,P)=>`<tr><td class="rk">${P.text?i+1:P.txt}</td>${pl(p)}${cell("gp",k,p.gp)}${cell("w",k,p.w)}${cell("l",k,p.l)}${cell("otl",k,p.otl)}${cell("sv",k,p.sv.toFixed(3).replace(/^0/,""))}${cell("gaa",k,p.gaa.toFixed(2))}${cell("saves",k,p.saves)}${cell("so",k,p.so)}${cell("min",k,p.min)}</tr>`);
     const nLive = (D.live_games||[]).length;
     $("#st-note").textContent = `${src.length} ${kind==="sk"?"skaters":"goalies"} with at least one game played. Click a column to sort.`
-      + (showPM ? " +/- is Pacific's own count from game video for the whole season, including the Island Classic (see the PCH +/- tab), not an official league stat." : "")
+      + (showPM ? " +/- is shown for Pacific (PCHA) players only: each player's own count from game video for the whole season, including the Island Classic (see the PCH +/- tab), not an official league stat." : "")
       + (nLive ? ` Includes ${nLive} game${nLive>1?"s":""} still in progress or awaiting the league's official sign-off, so totals can run ahead of the official CSSHL stats until then (game-winning goals are added once official).` : "");
   }
   $("#st-kind").onclick=e=>{const b=e.target.closest("button"); if(!b) return; kind=b.dataset.k; document.querySelectorAll("#st-kind button").forEach(x=>x.setAttribute("aria-pressed",x===b)); render();};
@@ -834,14 +843,7 @@ function rosterTable(el, players, showTeam){
 })();
 
 /* ---------- PCH +/- (Pacific Coast, counted from game video; data/pch_plusminus.json) ---------- */
-let pmLoading = null, pmFile = null, PM_BY_NAME = null;
-// the +/- file, fetched once and shared by the PCH +/- tab and the Stats tab's +/- column
-function pmData(){
-  if(!pmFile) pmFile = getJSON("pm.json", FILES.pm).then(d => {
-    PM_BY_NAME = {}; d.players.forEach(p => PM_BY_NAME[p.name.toLowerCase()] = p.pm); return d;
-  }).catch(e => { pmFile = null; throw e; });
-  return pmFile;
-}
+let pmLoading = null;
 function loadPM(){
   if(pmLoading) return pmLoading;
   if(!FILES.pm){ $("#plusminus").innerHTML = `<p class="note">The +/- data isn't available yet.</p>`; return; }
