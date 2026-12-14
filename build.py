@@ -280,6 +280,8 @@ def main():
 
     html = (ROOT / "template.html").read_text(encoding="utf-8").replace("/*__FILES__*/null", dump(files))
     (out / "index.html").write_text(html, encoding="utf-8")
+    for f in (ROOT / "static").glob("*"):   # tab icon (crossed sticks) and home-screen icon
+        shutil.copy(f, out / f.name)
     (out / "CNAME").write_text("pcha.renslip.com\n")  # custom domain for GitHub Pages
     print("built site/index.html", len(html) // 1024, "KB + startup data", total // 1024, "KB +",
           len(boxscores), "box scores;", len(skaters), "skaters,", len(goalies), "goalies,", len(core["games"]), "games")
