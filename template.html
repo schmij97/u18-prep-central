@@ -377,10 +377,12 @@ let FILES = /*__FILES__*/null;
 try { const p = JSON.parse(sessionStorage.getItem("u18-files")||"null"); if(p && p.built && (!FILES.built || p.built > FILES.built)) FILES = p; } catch(e){}
 const getJSON = (path, v) => fetch(`data/${path}?v=${v}`).then(r => { if(!r.ok) throw new Error(`${r.status} ${path}`); return r.json(); });
 // the PCH +/- file, fetched once and shared by the PCH +/- tab and the Stats tab's +/- column
-let pmFile = null, PM_BY_NAME = null;
+let pmFile = null, PM_BY_NAME = null, PM_P = null, PM_GAME_TYPE = null;
 function pmData(){
   if(!pmFile) pmFile = getJSON("pm.json", FILES.pm).then(d => {
-    PM_BY_NAME = {}; d.players.forEach(p => PM_BY_NAME[p.name.toLowerCase()] = p.pm); return d;
+    PM_BY_NAME = {}; PM_P = {}; PM_GAME_TYPE = {};
+    d.players.forEach(p => { PM_BY_NAME[p.name.toLowerCase()] = p.pm; PM_P[p.name.toLowerCase()] = p; });
+    d.games.forEach(g => PM_GAME_TYPE[g.date] = g); return d;
   }).catch(e => { pmFile = null; throw e; });
   return pmFile;
 }
@@ -972,8 +974,12 @@ const BY_ID = {}; D.rosters.players.forEach(p=>BY_ID[p.id]=p);
 const SK_BY_ID = {}; D.skaters.forEach(p=>SK_BY_ID[p.id]=p);
 const GO_BY_ID = {}; D.goalies.forEach(p=>GO_BY_ID[p.id]=p);
 const POS_NAME = {F:"Forward",C:"Centre",LW:"Left wing",RW:"Right wing",D:"Defence",G:"Goalie"};
+let pmPlayerTried = false;
 function openPlayer(id){
   const r = BY_ID[id], go = GO_BY_ID[id];
+  // Pacific (PCHA) skaters get +/- (from the PCH +/- tab's data): fetch that first, then draw the page
+  const t0 = (r || SK_BY_ID[id] || go || {}).team;
+  if(t0==="62" && !go && FILES.pm && !PM_P && !pmPlayerTried){ pmPlayerTried = true; pmData().then(()=>openPlayer(id), ()=>openPlayer(id)); return; }
   // goalies also appear in the league's scoring list; treat them as goalies only
   const sk = (go || (r && r.pos==="G")) ? null : SK_BY_ID[id];
   const base = r || sk || go; if(!base) return;
@@ -983,26 +989,29 @@ function openPlayer(id){
   const dob = r&&r.dob ? new Date(r.dob+"T12:00:00").toLocaleDateString("en-CA",{year:"numeric",month:"long",day:"numeric"}) : "";
   const bioItem = (l,v) => v||v===0 ? `<div><span>${l}</span><b>${v}</b></div>` : "";
   const shootLbl = pos==="G" ? "Catches" : "Shoots";
+  const pmP = team==="62" && sk && PM_P ? PM_P[name.toLowerCase()] || null : null;
+  const pmFmt = v => `<span class="${v>0?"pos":v<0?"neg":""}">${v>0?"+":""}${v}</span>`;
   let html = `<button class="back" id="pl-back">← Back</button>
-    <div class="team-hero">${logo(team)}<div class="grow"><span class="eyebrow">${esc(POS_NAME[pos]||pos)} · ${teamCell(team).replace('team-cell team-link','team-link')}</span>
+    <div class="team-hero">${logo(team)}<div class="grow"><span class="eyebrow">${esc(POS_NAME[pos]||pos)} · <button class="team-link" data-team="${team}">${esc((T[team]||{}).full||tn(team))}</button></span>
     <h1>${num?`<span class="pnum">#${esc(num)}</span>`:""}${esc(name)}</h1></div>
-    <div class="facts">${sk?`${fact2("GP",sk.gp)}${fact2("G",sk.g)}${fact2("A",sk.a)}${fact2("PTS",sk.pts)}`:""}${go?`${fact2("GP",go.gp)}${fact2("Record",`${go.w}-${go.l}-${go.otl}`)}${fact2("SV%",go.sv.toFixed(3).replace(/^0/,""))}${fact2("GAA",go.gaa.toFixed(2))}`:""}</div></div>
+    <div class="facts">${sk?`${fact2("GP",sk.gp)}${fact2("G",sk.g)}${fact2("A",sk.a)}${fact2("PTS",sk.pts)}${pmP?`<div class="fact"><span>+/-</span><b class="num ${pmP.pm>0?"pos":pmP.pm<0?"neg":""}">${pmP.pm>0?"+":""}${pmP.pm}</b></div>`:""}`:""}${go?`${fact2("GP",go.gp)}${fact2("Record",`${go.w}-${go.l}-${go.otl}`)}${fact2("SV%",go.sv.toFixed(3).replace(/^0/,""))}${fact2("GAA",go.gaa.toFixed(2))}`:""}</div></div>
     <div class="bio">${bioItem("Age", a)}${bioItem("Born", esc(dob))}${bioItem("Position", esc(POS_NAME[pos]||pos))}${bioItem("Height", esc(r&&r.ht))}${bioItem("Weight", r&&r.wt?esc(r.wt)+" lb":"")}${bioItem(shootLbl, esc(r&&r.shoots))}${bioItem("Hometown", esc(r&&r.home))}</div>
     <h2 class="tbl-h">Junior rights</h2>
     ${r&&r.rights.length ? `<div class="tbl-wrap"><table><thead><tr><th class="l">Status</th><th class="l">Team</th><th class="l">League</th><th>Draft year</th><th>Round</th><th>Pick</th></tr></thead><tbody>${r.rights.map(x=>{const k=rightsKind(x); return `<tr><td class="l"><span class="badge ${k}">${KIND_LABEL[k]}</span></td><td class="l"><b>${esc(x.team)}</b></td><td class="l">${esc(x.league)}</td><td>${esc(x.year)}</td><td>${esc(x.round)}</td><td>${esc(x.pick)}</td></tr>`;}).join("")}</tbody></table></div>` : `<p class="note">No junior rights on record.</p>`}
     <h2 class="tbl-h">2026–27 season</h2>`;
-  if(sk) html += `<div class="tbl-wrap"><table><thead><tr><th class="l">Team</th><th>GP</th><th>G</th><th>A</th><th>PTS</th><th>P/GP</th><th>PPG</th><th>GWG</th><th>PIM</th></tr></thead><tbody><tr><td class="l">${teamCell(team)}</td><td>${sk.gp}</td><td>${sk.g}</td><td>${sk.a}</td><td class="pts">${sk.pts}</td><td>${sk.pmg.toFixed(2)}</td><td>${sk.ppg}</td><td>${sk.gwg}</td><td>${sk.pim}</td></tr></tbody></table></div>`;
+  if(sk) html += `<div class="tbl-wrap"><table><thead><tr><th class="l">Team</th><th>GP</th><th>G</th><th>A</th><th>PTS</th>${pmP?`<th title="Season plus/minus counted from game video (all games, including the Island Classic)">+/-</th>`:""}<th>P/GP</th><th>PPG</th><th>GWG</th><th>PIM</th></tr></thead><tbody><tr><td class="l">${teamCell(team)}</td><td>${sk.gp}</td><td>${sk.g}</td><td>${sk.a}</td><td class="pts">${sk.pts}</td>${pmP?`<td><b>${pmFmt(pmP.pm)}</b></td>`:""}<td>${sk.pmg.toFixed(2)}</td><td>${sk.ppg}</td><td>${sk.gwg}</td><td>${sk.pim}</td></tr></tbody></table></div>`;
   if(go) html += `<div class="tbl-wrap"><table><thead><tr><th class="l">Team</th><th>GP</th><th>W</th><th>L</th><th>OTL</th><th>SV%</th><th>GAA</th><th>SV</th><th>SO</th><th>MIN</th></tr></thead><tbody><tr><td class="l">${teamCell(team)}</td><td>${go.gp}</td><td>${go.w}</td><td>${go.l}</td><td>${go.otl}</td><td>${go.sv.toFixed(3).replace(/^0/,"")}</td><td>${go.gaa.toFixed(2)}</td><td>${go.saves}</td><td>${go.so}</td><td>${go.min}</td></tr></tbody></table></div>`;
   if(!sk && !go) html += `<p class="note">Hasn't played a game yet this season.</p>`;
   const liveN = (sk&&sk.live) || (go&&go.live) || 0;
   if(liveN) html += `<p class="note">Includes ${liveN} game${liveN>1?"s":""} still in progress or awaiting the league's official sign-off.</p>`;
-  html += gameLogHtml(id, team, !!go || (r && r.pos==="G"));
+  if(pmP) html += `<p class="note">+/- is counted from game video for the whole season, including the Island Classic (see the PCH +/- tab). It isn't an official league stat.</p>`;
+  html += gameLogHtml(id, team, !!go || (r && r.pos==="G"), pmP);
   $("#player").innerHTML = html;
   $("#pl-back").onclick = goBack;
   goDetail("player", Object.assign(() => openPlayer(id), {key: "player-"+id}));
 }
 const GAME_BY_ID = {}; D.games.forEach(g=>GAME_BY_ID[g.id]=g);
-function gameLogHtml(id, team, isGoalie){
+function gameLogHtml(id, team, isGoalie, pmP){
   const GL = D.gamelogs || {}; const log = ((isGoalie?GL.goalies:GL.skaters)||{})[id];
   const when = GL.fetched ? new Date(GL.fetched+"T12:00:00").toLocaleDateString("en-CA",{month:"long",day:"numeric"}) : "";
   let h = `<h2 class="tbl-h">Game log</h2>`;
@@ -1020,9 +1029,14 @@ function gameLogHtml(id, team, isGoalie){
       + `</tbody></table></div>`;
   } else {
     const tot = k => rows.reduce((s,r)=>s+r[k],0);
-    h += `<div class="tbl-wrap"><table><thead><tr><th class="l">Date</th><th class="l">Opponent</th><th>Result</th><th>G</th><th>A</th><th>PTS</th><th>PPG</th><th>SHG</th><th>GWG</th><th>PIM</th></tr></thead><tbody>`
-      + rows.map(r=>`<tr><td class="l">${day(r.date)}</td><td class="l"><span class="vs">${opp(r)}</span></td><td class="res">${res(r)}</td><td>${r.g}</td><td>${r.a}</td><td class="pts">${r.pts}</td><td>${r.ppg}</td><td>${r.shg}</td><td>${r.gwg}</td><td>${r.pim}</td></tr>`).join("")
-      + `<tr class="cut"><td class="l" colspan="3"><b>Totals · ${rows.length} GP</b></td><td><b>${tot("g")}</b></td><td><b>${tot("a")}</b></td><td class="pts">${tot("pts")}</td><td><b>${tot("ppg")}</b></td><td><b>${tot("shg")}</b></td><td><b>${tot("gwg")}</b></td><td><b>${tot("pim")}</b></td></tr>`
+    // +/- for each game (Pacific only), by date from the PCH +/- data; "nv" = no video for that game
+    const gpm = r => pmP ? pmP.games[r.date] : undefined;
+    const pmTd = r => { if(!pmP) return ""; const v = gpm(r);
+      return `<td>${typeof v==="number" ? `<span class="${v>0?"pos":v<0?"neg":""}">${v>0?"+":""}${v}</span>` : v==="no vid" ? `<span class="sub" title="No video for this game">nv</span>` : `<span class="sub" title="${PM_GAME_TYPE&&PM_GAME_TYPE[r.date]&&!PM_GAME_TYPE[r.date].video?"No video for this game":"Not counted yet"}">–</span>`}</td>`; };
+    const pmTot = rows.reduce((s,r)=>s+(typeof gpm(r)==="number"?gpm(r):0),0);
+    h += `<div class="tbl-wrap"><table><thead><tr><th class="l">Date</th><th class="l">Opponent</th><th>Result</th><th>G</th><th>A</th><th>PTS</th>${pmP?`<th title="Plus/minus counted from game video">+/-</th>`:""}<th>PPG</th><th>SHG</th><th>GWG</th><th>PIM</th></tr></thead><tbody>`
+      + rows.map(r=>`<tr><td class="l">${day(r.date)}</td><td class="l"><span class="vs">${opp(r)}</span></td><td class="res">${res(r)}</td><td>${r.g}</td><td>${r.a}</td><td class="pts">${r.pts}</td>${pmTd(r)}<td>${r.ppg}</td><td>${r.shg}</td><td>${r.gwg}</td><td>${r.pim}</td></tr>`).join("")
+      + `<tr class="cut"><td class="l" colspan="3"><b>Totals · ${rows.length} GP</b></td><td><b>${tot("g")}</b></td><td><b>${tot("a")}</b></td><td class="pts">${tot("pts")}</td>${pmP?`<td><b>${pmTot>0?"+":""}${pmTot}</b></td>`:""}<td><b>${tot("ppg")}</b></td><td><b>${tot("shg")}</b></td><td><b>${tot("gwg")}</b></td><td><b>${tot("pim")}</b></td></tr>`
       + `</tbody></table></div>`;
   }
   return h + (when ? `<p class="note">Game logs update every night (last on ${when}); today's games are filled in from the box score every 15 minutes while they're on.</p>` : "");
