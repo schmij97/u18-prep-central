@@ -947,7 +947,17 @@ function openTeam(id){
     <h2 class="tbl-h">Goalies</h2><div id="tm-go"></div>
     <h2 class="tbl-h">Roster</h2><div id="tm-ro"></div>`;
   const skCols=[{k:"name",h:"Player",l:true,asc:true},{k:"pos",h:"Pos",asc:true},{k:"gp",h:"GP"},{k:"g",h:"G"},{k:"a",h:"A"},{k:"pts",h:"PTS"},{k:"pmg",h:"P/GP"},{k:"ppg",h:"PPG",t:"Power-play goals"},{k:"gwg",h:"GWG",t:"Game-winning goals"},{k:"pim",h:"PIM"},{k:"born",h:"Born",asc:true}];
-  if(sk.length) sortTable($("#tm-sk"), skCols, sk, {k:"pts",asc:false}, (p,i,k)=>`<tr><td class="l">${playerLink(p.id,p.name,p.num)}</td>${cell("pos",k,p.pos)}${cell("gp",k,p.gp)}${cell("g",k,p.g)}${cell("a",k,p.a)}${cell("pts",k,p.pts,"pts")}${cell("pmg",k,p.pmg.toFixed(2))}${cell("ppg",k,p.ppg)}${cell("gwg",k,p.gwg)}${cell("pim",k,p.pim)}${cell("born",k,esc(p.born))}</tr>`);
+  // Pacific (PCHA) only: each player's season +/- after PTS, from the PCH +/- tab's video-counted data
+  const withPM = id==="62" && !!FILES.pm, skState = {k:"pts",asc:false};
+  const pmOf = p => PM_BY_NAME ? PM_BY_NAME[p.name.toLowerCase()] : undefined;
+  const drawSk = () => {
+    const cols = withPM ? [...skCols.slice(0,6), {k:"pm",h:"+/-",v:p=>pmOf(p)??-999,t:"Season plus/minus counted from game video (all games, including the Island Classic). See the PCH +/- tab."}, ...skCols.slice(6)] : skCols;
+    const pmCell = (p,k) => { if(!withPM) return ""; const v = pmOf(p);
+      return cell("pm",k, v===undefined||v===null ? `<span class="sub">${PM_BY_NAME?"–":"…"}</span>` : `<b class="${v>0?"pos":v<0?"neg":""}">${v>0?"+":""}${v}</b>`); };
+    sortTable($("#tm-sk"), cols, sk, skState, (p,i,k)=>`<tr><td class="l">${playerLink(p.id,p.name,p.num)}</td>${cell("pos",k,p.pos)}${cell("gp",k,p.gp)}${cell("g",k,p.g)}${cell("a",k,p.a)}${cell("pts",k,p.pts,"pts")}${pmCell(p,k)}${cell("pmg",k,p.pmg.toFixed(2))}${cell("ppg",k,p.ppg)}${cell("gwg",k,p.gwg)}${cell("pim",k,p.pim)}${cell("born",k,esc(p.born))}</tr>`);
+    if(withPM) $("#tm-sk").insertAdjacentHTML("beforeend", `<p class="note">+/- is counted from game video for the whole season, including the Island Classic (see the PCH +/- tab). It isn't an official league stat.</p>`);
+  };
+  if(sk.length){ drawSk(); if(withPM && !PM_BY_NAME) pmData().then(() => { if($("#tm-sk") && !$("#team").hidden) drawSk(); }).catch(()=>{}); }
   else $("#tm-sk").innerHTML = `<p class="note">No skater stats yet this season.</p>`;
   const goCols=[{k:"name",h:"Goalie",l:true,asc:true},{k:"gp",h:"GP"},{k:"w",h:"W"},{k:"l",h:"L"},{k:"otl",h:"OTL"},{k:"sv",h:"SV%"},{k:"gaa",h:"GAA",asc:true},{k:"saves",h:"SV"},{k:"so",h:"SO"},{k:"min",h:"MIN"}];
   if(go.length) sortTable($("#tm-go"), goCols, go, {k:"gp",asc:false}, (p,i,k)=>`<tr><td class="l">${playerLink(p.id,p.name)}</td>${cell("gp",k,p.gp)}${cell("w",k,p.w)}${cell("l",k,p.l)}${cell("otl",k,p.otl)}${cell("sv",k,p.sv.toFixed(3).replace(/^0/,""))}${cell("gaa",k,p.gaa.toFixed(2))}${cell("saves",k,p.saves)}${cell("so",k,p.so)}${cell("min",k,p.min)}</tr>`);
