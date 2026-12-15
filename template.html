@@ -1071,7 +1071,9 @@ function openGame(id){
   $("#game").dataset.gid = id;
   $("#gc-back").onclick = goBack;
   goDetail("game", Object.assign(() => openGame(id), {key: "game-"+id}));
-  if(hasBox) loadBox(id).then(b => {
+  // a Pacific game also needs the PCH +/- data (for the +/- column in Pacific's box)
+  const needPM = (g.h==="62" || g.a==="62") && FILES.pm;
+  if(hasBox) Promise.all([loadBox(id), needPM ? pmData().catch(()=>null) : null]).then(([b]) => {
     const el = $("#gc-box"); if(el && $("#game").dataset.gid === String(id)) el.outerHTML = boxScoreHtml(g, b);
   }, () => {
     const el = $("#gc-box"); if(el && $("#game").dataset.gid === String(id)) el.innerHTML = `<p class="note">Couldn't load the box score. Check your connection and open the game again.</p>`;
@@ -1129,10 +1131,20 @@ function boxScoreHtml(g, b){
   h += `<h2 class="tbl-h">Penalties</h2>` + (b.pens.length ? `<div class="tbl-wrap"><table class="plays"><thead><tr><th class="l">Time</th><th class="l"></th><th class="l">Player</th><th class="l">Infraction</th><th>PIM</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="note">No penalties.</p>`);
 
   // player box scores
+  // Pacific (PCHA) only: +/- after PTS, from the PCH +/- data once this game has been counted;
+  // until then (game not final, or not processed yet) it shows #NA
+  const pmGame = PM_GAME_TYPE && PM_GAME_TYPE[g.date];
+  const pmReady = g.final && pmGame && pmGame.video && PM_P;
+  const pmVal = p => { if(!pmReady) return null; const x = PM_P[p.name.toLowerCase()]; const v = x && x.games[g.date]; return typeof v==="number" ? v : null; };
   const sideBox = (t, tid) => {
     const sk = t.skaters.slice().sort((x,y)=>y.pts-x.pts||y.g-x.g||(+x.num||99)-(+y.num||99));
+    const withPM = tid==="62" && !!FILES.pm;
+    const pmTd = p => { if(!withPM) return ""; const v = pmVal(p);
+      return v===null ? `<td><span class="sub">#NA</span></td>` : `<td><b class="${v>0?"pos":v<0?"neg":""}">${v>0?"+":""}${v}</b></td>`; };
+    const anyNA = withPM && sk.some(p => pmVal(p)===null);
     return `<div><h2 class="tbl-h">${logo(tid)} ${esc(tn(tid))}</h2>
-      <div class="tbl-wrap compact"><table class="fzd"><thead><tr><th class="l fz fz-end">Skater</th><th class="x">Pos</th><th>G</th><th>A</th><th>PTS</th><th>PIM</th></tr></thead><tbody>${sk.map(p=>`<tr><td class="l fz fz-end">${playerLink(p.id,p.name,p.num)}</td><td class="x">${esc(p.pos)}</td><td>${p.g}</td><td>${p.a}</td><td class="pts">${p.pts}</td><td>${p.pim}</td></tr>`).join("")}</tbody></table></div>
+      <div class="tbl-wrap compact"><table class="fzd"><thead><tr><th class="l fz fz-end">Skater</th><th class="x">Pos</th><th>G</th><th>A</th><th>PTS</th>${withPM?`<th title="Plus/minus counted from game video">+/-</th>`:""}<th>PIM</th></tr></thead><tbody>${sk.map(p=>`<tr><td class="l fz fz-end">${playerLink(p.id,p.name,p.num)}</td><td class="x">${esc(p.pos)}</td><td>${p.g}</td><td>${p.a}</td><td class="pts">${p.pts}</td>${pmTd(p)}<td>${p.pim}</td></tr>`).join("")}</tbody></table></div>
+      ${anyNA ? `<p class="note">${pmGame && !pmGame.video ? "#NA: there's no video for this game, so +/- wasn't counted (see the PCH +/- tab)." : "#NA: +/- isn't available yet. It's added once the game is final and its video has been processed (see the PCH +/- tab)."}</p>` : withPM ? `<p class="note">+/- is counted from game video (see the PCH +/- tab). It isn't an official league stat.</p>` : ""}
       <div class="tbl-wrap compact" style="margin-top:10px"><table class="fzd"><thead><tr><th class="l fz fz-end">Goalie</th><th class="x">TOI</th><th>SA</th><th>GA</th><th class="x">SV</th><th>SV%</th><th>Dec</th></tr></thead><tbody>${t.goalies.map(p=>`<tr><td class="l fz fz-end">${playerLink(p.id,p.name,p.num)}</td><td class="x">${esc(p.toi)}</td><td>${p.sa}</td><td>${p.ga}</td><td class="x">${p.sv}</td><td>${p.sa?(p.sv/p.sa).toFixed(3).replace(/^0/,""):"—"}</td><td>${esc(p.res)}</td></tr>`).join("")}</tbody></table></div>
       ${t.coach?`<p class="note">Head coach: ${esc(t.coach)}</p>`:""}</div>`;
   };
